@@ -1,0 +1,27 @@
+##
+## Deploy the same C++ app into the debug namespace with a GDB sidecar.
+##
+## Key settings:
+##   - shareProcessNamespace: true  → sidecar can see app's processes
+##   - SYS_PTRACE capability        → sidecar can attach GDB to app
+##
+apiVersion: v1
+kind: Pod
+metadata:
+  name: cpp-hello-debug
+  namespace: debug
+  labels:
+    app: cpp-hello-debug
+spec:
+  shareProcessNamespace: true
+  containers:
+  - name: app
+    image: __ACR_NAME__.azurecr.io/cpp-hello:latest
+    securityContext:
+      runAsUser: 1000
+  - name: debugger
+    image: ubuntu:22.04
+    command: ["sleep", "infinity"]
+    securityContext:
+      capabilities:
+        add: ["SYS_PTRACE"]

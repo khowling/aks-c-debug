@@ -1,0 +1,26 @@
+##
+## Namespace: app-restricted
+## Simulates a production namespace with strict Pod Security Admission.
+## Debugging with SYS_PTRACE is NOT allowed here.
+##
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: app-restricted
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+##
+## Namespace: debug
+## Privileged namespace that allows SYS_PTRACE for debugger sidecars.
+## Access should be restricted via RBAC to trusted engineers only.
+##
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: debug
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/warn: baseline
+    pod-security.kubernetes.io/audit: baseline

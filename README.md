@@ -1,0 +1,161 @@
+# Debugging C++ Containers in AKS with GDB
+
+A demonstration of how to attach a debugger (GDB) to a running C++ application in Azure Kubernetes Service (AKS), working around the non-root and Pod Security Admission restrictions.
+
+## The Problem
+
+When running C++ applications in AKS with security best practices:
+- Containers run as **non-root**
+- Namespaces enforce **restricted** Pod Security Admission (PSA)
+- The `SYS_PTRACE` Linux capability (required by GDB) is **not allowed**
+
+This means you cannot simply `gdb -p <pid>` inside a production container.
+
+## The Solution
+
+Use a **dedicated debug namespace** with relaxed PSA (`privileged`) and a **sidecar container** with `SYS_PTRACE` capability. The app and debugger share a process namespace so GDB can see and attach to the app's process.
+
+```
+┌─ debug namespace (PSA: privileged) ─────────────────┐
+│  Pod: cpp-hello-debug                               │
+│  shareProcessNamespace: true                        │
+│                                                     │
+│  ┌─ container: app ──┐  ┌─ container: debugger ──┐ │
+│  │  ./hello (PID 7)  │  │  GDB + SYS_PTRACE      │ │
+│  │  runAsUser: 1000  │  │  can see & attach       │ │
+│  └───────────────────┘  └────────────────────────┘  │
+└─────────────────────────────────────────────────────┘
+```
+
+## Alternatives Comparison
+
+| # | Approach | Needs SYS_PTRACE? | Needs privileged NS? | Automated? | Production safe? |
+|---|---|---|---|---|---|
+| 1 | Add `SYS_PTRACE` to app container | ✅ | ✅ | ✅ | 🟠 Medium risk |
+| 2 | In-process stack unwinding (libbacktrace, Breakpad) | ❌ | ❌ | ✅ | 🟢 Safest |
+| 3 | Sidecar debugger + shared PID namespace **(this demo)** | ✅ | ✅ | Manual | 🟠 Medium risk |
+| 4 | `kubectl debug` ephemeral container | ✅ | ✅ | Manual | 🟠 Medium risk |
+| 5 | Core dumps → persistent storage → analyze offline | ❌ | ❌* | ✅ | 🟡 Low risk |
+
+\* DaemonSet to set core_pattern requires privileged access at the node level.
+
+**Recommendation:** Use **Option 2** (in-process unwinding) for automated crash capture in production. Use **Option 3/4** (this demo) for interactive troubleshooting.
+
+## Prerequisites
+
+- Azure CLI (`az`) logged in with permissions to create resources
+- `kubectl` installed
+- An Azure subscription
+
+## Quick Start
+
+### 1. Create Infrastructure
+
+```bash
+./scripts/setup-infra.sh [RESOURCE_GROUP] [LOCATION]
+# Defaults: aks-debug-demo-rg, westeurope
+```
+
+This creates:
+- A resource group
+- An Azure Container Registry (ACR)
+- A single-node AKS cluster
+- Builds and pushes the C++ demo app image
+
+### 2. Deploy the App
+
+```bash
+./scripts/deploy.sh <ACR_NAME>
+```
+
+This creates:
+- `app-restricted` namespace (PSA: restricted) — simulates production
+- `debug` namespace (PSA: privileged) — allows debugging
+- The C++ app in both namespaces (debug NS includes GDB sidecar)
+
+### 3. Demonstrate the Restriction
+
+```bash
+./scripts/demo-restricted-fails.sh
+```
+
+Shows that debugging is rejected in the restricted namespace.
+
+### 4. Attach the Debugger
+
+```bash
+./scripts/attach-debugger.sh
+```
+
+Installs GDB in the sidecar, finds the app PID, attaches, and prints a backtrace.
+
+For **interactive** debugging:
+
+```bash
+kubectl exec -it cpp-hello-debug -n debug -c debugger -- bash
+# Inside the container:
+gdb -ex 'file /tmp/hello' -ex 'attach <PID>'
+```
+
+### 5. Cleanup
+
+```bash
+./scripts/cleanup.sh [RESOURCE_GROUP]
+```
+
+## Project Structure
+
+```
+.
+├── README.md
+├── src/
+│   ├── hello.cpp          # Sample C++ app (loops with a compute function)
+│   └── Dockerfile         # Multi-stage build with debug symbols (-g -O0)
+├── manifests/
+│   ├── 01-namespaces.yaml # Restricted + debug namespaces with PSA labels
+│   ├── 02-app-restricted.yaml  # App in restricted NS (no debugging possible)
+│   ├── 03-app-debug.yaml       # App + GDB sidecar in debug NS
+│   └── 04-rbac-debug.yaml      # RBAC role/binding for debug namespace
+└── scripts/
+    ├── setup-infra.sh     # Create RG, ACR, AKS cluster
+    ├── deploy.sh          # Deploy namespaces and pods
+    ├── attach-debugger.sh # Install GDB and attach to running app
+    ├── demo-restricted-fails.sh  # Show PSA blocking debug attempts
+    └── cleanup.sh         # Delete all Azure resources
+```
+
+## Key Concepts
+
+### Pod Security Admission (PSA)
+
+Kubernetes admission controller that enforces security standards per namespace:
+
+| Level | SYS_PTRACE allowed? | Use case |
+|---|---|---|
+| `restricted` | ❌ | Production workloads |
+| `baseline` | ❌ | General workloads |
+| `privileged` | ✅ | Debugging, system components |
+
+### SYS_PTRACE
+
+A Linux capability required for one process to observe/control another (used by GDB, strace, etc.). Containers drop this by default for security.
+
+### shareProcessNamespace
+
+When set to `true` on a Pod, all containers share a single PID namespace. This allows the debugger sidecar to see (and attach to) the app container's processes.
+
+## Security Considerations
+
+- The `debug` namespace should be **RBAC-locked** to trusted engineers only (see `manifests/04-rbac-debug.yaml`)
+- Never run production workloads with `SYS_PTRACE` permanently enabled
+- Consider **Just-In-Time (JIT) access** patterns — create debug pods only when needed, delete after use
+- Audit all activity in the debug namespace via Azure Monitor / Kubernetes audit logs
+- The debug namespace `warn: baseline` label will surface warnings when capabilities exceed baseline
+
+## References
+
+- [AKS: Connect to cluster nodes](https://learn.microsoft.com/en-us/azure/aks/node-access)
+- [Kubernetes: Debug Running Pods](https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/)
+- [Kubernetes: Pod Security Standards](https://kubernetes.io/docs/concepts/security/pod-security-standards/)
+- [Kubernetes: Share Process Namespace](https://kubernetes.io/docs/tasks/configure-pod-container/share-process-namespace/)
+- [Microsoft Q&A: Core dumps in AKS](https://learn.microsoft.com/en-us/answers/questions/29354/how-can-i-access-the-core-dump-file-if-a-container)

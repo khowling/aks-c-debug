@@ -1,0 +1,33 @@
+##
+## RBAC: Minimum permissions to debug pods in the 'debug' namespace.
+## Bind this to a specific Azure AD group of trusted engineers.
+##
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: debug
+  name: debugger
+rules:
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list", "create", "delete"]
+- apiGroups: [""]
+  resources: ["pods/exec"]
+  verbs: ["create"]
+- apiGroups: [""]
+  resources: ["pods/ephemeralcontainers"]
+  verbs: ["update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: debug
+  name: debugger-binding
+subjects:
+- kind: Group
+  name: "<YOUR-AZURE-AD-GROUP-OBJECT-ID>"
+  apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: debugger
+  apiGroup: rbac.authorization.k8s.io

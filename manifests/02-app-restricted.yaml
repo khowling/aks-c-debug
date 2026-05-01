@@ -1,0 +1,23 @@
+##
+## Deploy the C++ app into the restricted namespace.
+## This simulates a production workload — no elevated capabilities.
+##
+apiVersion: v1
+kind: Pod
+metadata:
+  name: cpp-hello
+  namespace: app-restricted
+  labels:
+    app: cpp-hello
+spec:
+  containers:
+  - name: app
+    image: __ACR_NAME__.azurecr.io/cpp-hello:latest
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+      seccompProfile:
+        type: RuntimeDefault
