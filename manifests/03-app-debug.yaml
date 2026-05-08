@@ -20,7 +20,7 @@ spec:
     securityContext:
       runAsUser: 1000
   - name: debugger
-    image: ubuntu:22.04
+    image: mcr.microsoft.com/devcontainers/cpp:ubuntu-22.04
     command: ["sleep", "infinity"]
     securityContext:
       capabilities:
