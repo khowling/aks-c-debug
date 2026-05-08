@@ -81,21 +81,34 @@ This creates:
 
 Shows that debugging is rejected in the restricted namespace.
 
-### 4. Attach the Debugger
+### 4. Attach the Debugger (interactive GDB)
 
 ```bash
 ./scripts/attach-debugger.sh
 ```
 
-Installs GDB in the sidecar, finds the app PID, attaches, and prints a backtrace.
+Finds the app PID, attaches GDB via the shared process namespace, and prints a backtrace with resolved symbols.
 
 For **interactive** debugging:
 
 ```bash
 kubectl exec -it cpp-hello-debug -n debug -c debugger -- bash
-# Inside the container:
-gdb -ex 'file /tmp/hello' -ex 'attach <PID>'
+
+APP_PID=$(ps aux | grep "./hello" | grep -v grep | awk '{print $2}')
+gdb -ex "set sysroot /proc/$APP_PID/root" \
+    -ex "file /proc/$APP_PID/root/app/hello" \
+    -ex "attach $APP_PID"
 ```
+
+### 5. Crash Demo (in-process stack trace — no SYS_PTRACE needed)
+
+```bash
+./scripts/crash-demo.sh
+```
+
+Sends `SIGUSR1` to the app in the **restricted** namespace. The app's built-in signal handler triggers a deliberate crash and prints a full stack trace to stderr — captured via `kubectl logs`. No debugger, no extra capabilities required.
+
+This demonstrates **Option 2** from the alternatives table: the safest approach for production crash diagnostics.
 
 ### 5. Reset the Demo (re-run without recreating infrastructure)
 
