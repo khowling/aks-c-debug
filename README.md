@@ -183,3 +183,55 @@ When set to `true` on a Pod, all containers share a single PID namespace. This a
 - [Kubernetes: Pod Security Standards](https://kubernetes.io/docs/concepts/security/pod-security-standards/)
 - [Kubernetes: Share Process Namespace](https://kubernetes.io/docs/tasks/configure-pod-container/share-process-namespace/)
 - [Microsoft Q&A: Core dumps in AKS](https://learn.microsoft.com/en-us/answers/questions/29354/how-can-i-access-the-core-dump-file-if-a-container)
+
+---
+
+## Appendix: On-demand debugging without a pre-deployed sidecar
+
+The sidecar approach in this demo requires the debugger container to be present when the pod is created. If you need to attach a debugger to an **already running pod** that has no sidecar, you can inject an ephemeral container manually via the Kubernetes API.
+
+> **Note:** `kubectl debug` does this automatically but does not support adding `SYS_PTRACE` via a CLI flag in most kubectl versions. The workaround below patches the ephemeral container spec directly.
+
+### Why not just use `kubectl debug`?
+
+`kubectl debug` injects an ephemeral container with no extra capabilities. GDB will attach but fail with `ptrace: Operation not permitted` because `SYS_PTRACE` is absent. There is no `--security-context` flag to fix this cleanly.
+
+### Workaround: inject ephemeral container with SYS_PTRACE via API
+
+```bash
+POD=<your-pod>
+NS=<your-namespace>   # must be PSA privileged
+
+# 1. Generate the ephemeral container spec
+kubectl debug "$POD" -n "$NS" \
+  --image=mcr.microsoft.com/devcontainers/cpp:ubuntu-22.04 \
+  --target=app \
+  --dry-run=client -o json > /tmp/debug-patch.json
+
+# 2. Add SYS_PTRACE and runAsUser to the ephemeral container's securityContext
+#    Edit /tmp/debug-patch.json — find the ephemeralContainers entry and add:
+#    "securityContext": {
+#      "runAsNonRoot": true,
+#      "runAsUser": 1000,
+#      "capabilities": { "add": ["SYS_PTRACE"] }
+#    }
+
+# 3. Inject via the ephemeralcontainers subresource
+kubectl replace --raw \
+  "/api/v1/namespaces/$NS/pods/$POD/ephemeralcontainers" \
+  -f /tmp/debug-patch.json
+
+# 4. Attach to the ephemeral container
+kubectl attach -it "$POD" -n "$NS" -c debugger
+```
+
+### Trade-offs
+
+| | Pre-deployed sidecar (this demo) | On-demand ephemeral |
+|---|---|---|
+| Needs planning ahead | ✅ Yes | ❌ No |
+| Simple to use | ✅ Yes | ❌ Requires JSON patching |
+| Works on existing running pod | ❌ No | ✅ Yes |
+| Pod restart required | ❌ No | ❌ No |
+
+For production incidents where you cannot redeploy, the ephemeral container approach is the only option. For planned debugging sessions the sidecar approach is simpler and more reliable.
