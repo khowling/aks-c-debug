@@ -3,7 +3,9 @@
 ##
 ## Key settings:
 ##   - shareProcessNamespace: true  → sidecar can see app's processes
-##   - SYS_PTRACE capability        → sidecar can attach GDB to app
+##   - SYS_PTRACE capability        → sidecar can call ptrace()
+##   - seccompProfile: Unconfined   → allows ptrace syscall (default seccomp
+##                                    profile blocks it even with SYS_PTRACE)
 ##
 apiVersion: v1
 kind: Pod
@@ -28,3 +30,5 @@ spec:
       runAsUser: 1000
       capabilities:
         add: ["SYS_PTRACE"]
+      seccompProfile:
+        type: Unconfined
