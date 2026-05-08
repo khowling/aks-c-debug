@@ -7,6 +7,11 @@
 #   2. Copies the app binary for symbol resolution
 #   3. Attaches GDB and prints a backtrace
 #
+# Note: 'set sysroot /' tells GDB to resolve shared libraries (libc, libstdc++
+# etc.) from the sidecar's own filesystem rather than the target process's
+# filesystem. This works because both containers share the same ubuntu:22.04
+# base image. Without it, shared library frames show as '??' in backtraces.
+#
 # Usage:
 #   ./scripts/attach-debugger.sh [POD_NAME] [NAMESPACE]
 #
@@ -33,6 +38,7 @@ echo "==> Attaching GDB (backtrace + locals)"
 echo "========================================="
 kubectl exec "$POD" -n "$NS" -c debugger -- bash -c "
 gdb -batch -q \
+  -ex 'set sysroot /' \
   -ex 'file /tmp/hello' \
   -ex 'attach $APP_PID' \
   -ex 'echo === THREADS ===\n' \
@@ -40,10 +46,13 @@ gdb -batch -q \
   -ex 'echo \n=== BACKTRACE ===\n' \
   -ex 'bt' \
   -ex 'detach' \
-  -ex 'quit' 2>&1 | grep -v 'Error while\|Could not open\|warning:\|Unable to find'
+  -ex 'quit' 2>&1
 "
 echo "========================================="
 echo ""
 echo "For interactive debugging:"
 echo "  kubectl exec -it $POD -n $NS -c debugger -- bash"
-echo "  gdb -ex 'file /tmp/hello' -ex 'attach $APP_PID'"
+echo "  gdb -ex 'set sysroot /' -ex 'file /tmp/hello' -ex 'attach $APP_PID'"
+echo ""
+echo "Note: 'set sysroot /' resolves shared library symbols from the sidecar's"
+echo "own filesystem. Works because both containers use the same base image."
