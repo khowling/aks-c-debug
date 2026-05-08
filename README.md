@@ -13,19 +13,32 @@ This means you cannot simply `gdb -p <pid>` inside a production container.
 
 ## The Solution
 
-Use a **dedicated debug namespace** with relaxed PSA (`privileged`) and a **sidecar container** with `SYS_PTRACE` capability. The app and debugger share a process namespace so GDB can see and attach to the app's process.
+Use a **dedicated debug namespace** with relaxed PSA (`privileged`) and a **sidecar container** with `SYS_PTRACE` capability. Both containers run as **non-root (UID 1000)**. The app and debugger share a process namespace so GDB can see and attach to the app's process.
 
 ```
-┌─ debug namespace (PSA: privileged) ─────────────────┐
-│  Pod: cpp-hello-debug                               │
-│  shareProcessNamespace: true                        │
-│                                                     │
-│  ┌─ container: app ──┐  ┌─ container: debugger ──┐ │
-│  │  ./hello (PID 7)  │  │  GDB + SYS_PTRACE      │ │
-│  │  runAsUser: 1000  │  │  can see & attach       │ │
-│  └───────────────────┘  └────────────────────────┘  │
-└─────────────────────────────────────────────────────┘
+┌─ debug namespace (PSA: privileged) ──────────────────────────┐
+│  Pod: cpp-hello-debug                                         │
+│  shareProcessNamespace: true                                  │
+│                                                               │
+│  ┌─ container: app ──────────┐  ┌─ container: debugger ────┐ │
+│  │  ./hello (PID 7)          │  │  GDB, UID 1000           │ │
+│  │  UID/GID: 1000/1000       │  │  SYS_PTRACE (bounding)   │ │
+│  │  prctl(SET_PTRACER_ANY)   │  │  seccomp: Unconfined     │ │
+│  │  AppArmor: Unconfined     │  │  AppArmor: Unconfined    │ │
+│  └───────────────────────────┘  └──────────────────────────┘ │
+└───────────────────────────────────────────────────────────────┘
 ```
+
+### Why four security settings are required
+
+| Layer | What blocks ptrace | Fix |
+|---|---|---|
+| **Kernel UID/GID check** | UIDs *and* GIDs must match before Yama's exception is consulted | `runAsGroup: 1000` on app (match debugger's GID) |
+| **Yama ptrace_scope=1** | Blocks non-root sibling ptrace; `CAP_SYS_PTRACE` alone is not effective for non-root | App calls `prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY)` at startup |
+| **AppArmor** | `cri-containerd.apparmor.d` blocks cross-container ptrace for non-root — checked on **both** ptracer and ptracee | `appArmorProfile: Unconfined` on **both** containers |
+| **Seccomp** | Default Kubernetes seccomp profile blocks `ptrace` syscall | `seccompProfile: Unconfined` on debugger |
+
+> **Note on `CAP_SYS_PTRACE`**: Adding this capability puts it in the bounding set but not the effective set for non-root processes. It does NOT bypass Yama for non-root users. The `prctl` exception path is the correct non-root mechanism.
 
 ## Alternatives Comparison
 

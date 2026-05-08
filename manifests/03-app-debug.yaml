@@ -1,11 +1,17 @@
 ##
 ## Deploy the same C++ app into the debug namespace with a GDB sidecar.
 ##
-## Key settings:
-##   - shareProcessNamespace: true  → sidecar can see app's processes
-##   - SYS_PTRACE capability        → sidecar can call ptrace()
-##   - seccompProfile: Unconfined   → allows ptrace syscall (default seccomp
-##                                    profile blocks it even with SYS_PTRACE)
+## Key settings to enable non-root GDB attach (four security layers):
+##   1. shareProcessNamespace: true   → sidecar can see app's processes
+##   2. SYS_PTRACE capability         → in bounding set; needed for ptrace syscall
+##   3. seccompProfile: Unconfined    → default Kubernetes seccomp blocks ptrace
+##   4. appArmorProfile: Unconfined   → AKS AppArmor blocks cross-container
+##                                      ptrace for non-root (both containers)
+##
+## Additionally, the APP must call prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY)
+## at startup, AND both containers must share the same GID (runAsGroup: 1000).
+## The Linux kernel checks UID+GID equality BEFORE consulting Yama's prctl
+## exception — a GID mismatch causes silent EPERM before Yama is reached.
 ##
 apiVersion: v1
 kind: Pod
