@@ -18,10 +18,13 @@ spec:
   - name: app
     image: __ACR_NAME__.azurecr.io/cpp-hello:latest
     securityContext:
+      runAsNonRoot: true
       runAsUser: 1000
   - name: debugger
     image: mcr.microsoft.com/devcontainers/cpp:ubuntu-22.04
     command: ["sleep", "infinity"]
     securityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
       capabilities:
         add: ["SYS_PTRACE"]
