@@ -26,8 +26,6 @@ spec:
     image: mcr.microsoft.com/devcontainers/cpp:ubuntu-22.04
     command: ["sleep", "infinity"]
     securityContext:
-      runAsNonRoot: true
-      runAsUser: 1000
       capabilities:
         add: ["SYS_PTRACE"]
       seccompProfile:

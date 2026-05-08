@@ -17,7 +17,6 @@ void print_stacktrace() {
     fprintf(stderr, "=====================================\n");
 }
 
-// Handles SIGSEGV: print stack trace then re-raise with default handler
 void sigsegv_handler(int sig, siginfo_t* /*info*/, void* /*context*/) {
     fprintf(stderr, "\nCaught signal %d (%s)\n", sig, strsignal(sig));
     print_stacktrace();
@@ -25,7 +24,6 @@ void sigsegv_handler(int sig, siginfo_t* /*info*/, void* /*context*/) {
     raise(sig);
 }
 
-// Handles SIGUSR1: trigger a deliberate null pointer dereference → SIGSEGV
 void sigusr1_handler(int /*sig*/) {
     fprintf(stderr, "\nSIGUSR1 received — triggering deliberate crash...\n");
     volatile int* p = nullptr;
