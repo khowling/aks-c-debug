@@ -97,7 +97,18 @@ kubectl exec -it cpp-hello-debug -n debug -c debugger -- bash
 gdb -ex 'file /tmp/hello' -ex 'attach <PID>'
 ```
 
-### 5. Cleanup
+### 5. Reset the Demo (re-run without recreating infrastructure)
+
+To tear down just the namespaces and pods and start the demo from scratch without rebuilding the cluster or ACR:
+
+```bash
+kubectl delete namespace app-restricted debug
+
+# Then re-deploy
+./scripts/deploy.sh <ACR_NAME>
+```
+
+### 6. Cleanup
 
 ```bash
 ./scripts/cleanup.sh [RESOURCE_GROUP]
