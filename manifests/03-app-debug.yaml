@@ -22,11 +22,18 @@ spec:
     securityContext:
       runAsNonRoot: true
       runAsUser: 1000
+      runAsGroup: 1000
+      appArmorProfile:
+        type: Unconfined
   - name: debugger
     image: mcr.microsoft.com/devcontainers/cpp:ubuntu-22.04
     command: ["sleep", "infinity"]
     securityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
       capabilities:
         add: ["SYS_PTRACE"]
       seccompProfile:
+        type: Unconfined
+      appArmorProfile:
         type: Unconfined
