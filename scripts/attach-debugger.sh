@@ -21,9 +21,8 @@ set -euo pipefail
 POD="${1:-cpp-hello-debug}"
 NS="${2:-debug}"
 
-echo "==> Installing GDB in debugger sidecar ($POD/$NS)"
-kubectl exec "$POD" -n "$NS" -c debugger -- bash -c \
-  'which gdb >/dev/null 2>&1 && echo "GDB already installed: $(gdb --version | head -1)" || (apt-get update -qq && apt-get install -y -qq gdb procps >/dev/null 2>&1)'
+echo "==> GDB version in debugger sidecar"
+kubectl exec "$POD" -n "$NS" -c debugger -- gdb --version | head -1
 
 echo "==> Finding app PID"
 APP_PID=$(kubectl exec "$POD" -n "$NS" -c debugger -- \
