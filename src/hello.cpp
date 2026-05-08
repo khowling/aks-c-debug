@@ -3,6 +3,7 @@
 #include <csignal>
 #include <cstring>
 #include <execinfo.h>
+#include <sys/prctl.h>
 
 int compute(int x) {
     int result = x * 42;
@@ -31,6 +32,10 @@ void sigusr1_handler(int /*sig*/) {
 }
 
 int main() {
+    // Allow any process with SYS_PTRACE to attach — satisfies Yama
+    // ptrace_scope=1 for sibling debugger containers running as non-root
+    prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY, 0, 0, 0);
+
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
     sa.sa_sigaction = sigsegv_handler;
