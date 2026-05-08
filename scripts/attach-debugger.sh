@@ -37,6 +37,7 @@ echo "==> Attaching GDB (backtrace)"
 echo "========================================="
 kubectl exec "$POD" -n "$NS" -c debugger -- bash -c "
 gdb -batch -q \
+  -ex 'set auto-load safe-path /' \
   -ex 'set sysroot /' \
   -ex 'file /tmp/hello' \
   -ex 'attach $APP_PID' \
